@@ -26,6 +26,7 @@ jobs:
           git diff --exit-code
           nix flake check --all-systems --no-build --no-update-lock-file
           nix build --no-link --no-update-lock-file
+          nix run --no-update-lock-file . -- version
       - name: Check Go and compile both Linux architectures
         run: |
           nix develop --no-update-lock-file --command bash -euo pipefail -c '

@@ -23,7 +23,7 @@
           default = self.packages.${system}.scoifactl;
           scoifactl = pkgs.buildGo126Module {
             pname = "scoifactl";
-            version = "0.2.0";
+            version = "0.3.0-dev";
             src = lib.fileset.toSource {
               root = ./.;
               fileset = lib.fileset.unions [
@@ -33,8 +33,9 @@
                 ./go.sum
               ];
             };
-            vendorHash = "sha256-QmZ50YKBqVJzBjeczf/Sy1VRhNcS9fHaqOZZKx2RB0o=";
+            vendorHash = "sha256-qGlDv/iyIJIkT3vcE9dr3J9aB+TjvuhMtDZx3s92xMA=";
             subPackages = [ "cmd/scoifactl" ];
+            ldflags = lib.optional (self ? rev) "-X=main.releaseRevision=${self.rev}";
             env.CGO_ENABLED = "0";
             meta = {
               description = "Provision, diagnose, and operate SCOIFA infrastructure";

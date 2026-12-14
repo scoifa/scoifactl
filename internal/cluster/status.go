@@ -11,6 +11,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/discovery"
 	core "k8s.io/client-go/kubernetes/typed/core/v1"
+	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
 )
 
@@ -26,34 +27,42 @@ type Node struct {
 	Ready        corev1.ConditionStatus `json:"ready"`
 }
 
-func ReadStatus(ctx context.Context, kubeconfig, contextName string) (Status, error) {
+func loadConfig(kubeconfig, contextName string) (*rest.Config, string, error) {
 	if kubeconfig == "" {
-		return Status{}, errors.New("--kubeconfig is required")
+		return nil, "", errors.New("--kubeconfig is required")
 	}
 	loader := &clientcmd.ClientConfigLoadingRules{ExplicitPath: kubeconfig}
 	config, err := loader.Load()
 	if err != nil {
-		return Status{}, errors.New("cannot load the selected kubeconfig")
+		return nil, "", errors.New("cannot load the selected kubeconfig")
 	}
 	if contextName == "" {
 		contextName = config.CurrentContext
 	}
 	selected := config.Contexts[contextName]
 	if selected == nil {
-		return Status{}, errors.New("the selected context is absent from the kubeconfig")
+		return nil, "", errors.New("the selected context is absent from the kubeconfig")
 	}
 	if identity := config.AuthInfos[selected.AuthInfo]; identity != nil && (identity.Exec != nil || identity.AuthProvider != nil) {
-		return Status{}, errors.New("use a kubeconfig with static credentials or a client certificate")
+		return nil, "", errors.New("use a kubeconfig with static credentials or a client certificate")
 	}
 	clientConfig, err := clientcmd.NewNonInteractiveClientConfig(*config, contextName, &clientcmd.ConfigOverrides{}, loader).ClientConfig()
 	if err != nil {
-		return Status{}, errors.New("cannot configure the selected Kubernetes client")
+		return nil, "", errors.New("cannot configure the selected Kubernetes client")
 	}
 	endpoint, err := url.Parse(clientConfig.Host)
 	if err != nil || endpoint.Scheme != "https" || endpoint.Hostname() == "" || endpoint.User != nil || clientConfig.TLSClientConfig.Insecure {
-		return Status{}, errors.New("the Kubernetes API requires HTTPS with certificate verification")
+		return nil, "", errors.New("the Kubernetes API requires HTTPS with certificate verification")
 	}
 	clientConfig.Timeout = 5 * time.Second
+	return clientConfig, contextName, nil
+}
+
+func ReadStatus(ctx context.Context, kubeconfig, contextName string) (Status, error) {
+	clientConfig, contextName, err := loadConfig(kubeconfig, contextName)
+	if err != nil {
+		return Status{}, err
+	}
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
 	api, err := discovery.NewDiscoveryClientForConfig(clientConfig)

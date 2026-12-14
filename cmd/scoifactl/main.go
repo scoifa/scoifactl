@@ -10,9 +10,10 @@ import (
 	"os"
 	"os/signal"
 	"runtime"
+	"strings"
 
-	"github.com/scoifa/infra/internal/cluster"
-	"github.com/scoifa/infra/internal/node"
+	"github.com/scoifa/scoifactl/internal/cluster"
+	"github.com/scoifa/scoifactl/internal/node"
 )
 
 const usage = `Usage:
@@ -21,6 +22,9 @@ const usage = `Usage:
   scoifactl node validate --arch amd64|arm64 --config PATH [--flake PATH]
   scoifactl node prepare --arch amd64|arm64 --hostname NAME --operator USER --public-key FILE --interface NAME [--state-version VERSION] [--network-manager] [--output PATH]
   scoifactl cluster status --kubeconfig FILE [--context NAME]
+  scoifactl services list --kubeconfig FILE [--context NAME] [--namespace NAME]
+  scoifactl services inspect NAME --namespace NAME --kubeconfig FILE [--context NAME]
+  scoifactl version
 
 Commands emit JSON, except node prepare which emits a Nix module.
 `
@@ -41,7 +45,7 @@ func run(ctx context.Context, args []string, out, diagnostics io.Writer) error {
 	}
 	command := args[0]
 	args = args[1:]
-	if command == "node" || command == "cluster" {
+	if command == "node" || command == "cluster" || command == "services" {
 		if len(args) == 0 || args[0] == "--help" || args[0] == "-h" {
 			_, err := fmt.Fprint(out, usage)
 			return err
@@ -113,13 +117,32 @@ func run(ctx context.Context, args []string, out, diagnostics io.Writer) error {
 			return err
 		}
 		return encode(node.Validate(ctx, *arch, *config, *flake))
-	case "cluster status":
+	case "cluster status", "services list", "services inspect":
 		kubeconfig := flags.String("kubeconfig", "", "trusted kubeconfig for the intended cluster")
 		contextName := flags.String("context", "", "override the selected context in the kubeconfig")
+		namespace, name := "", ""
+		if command != "cluster status" {
+			flags.StringVar(&namespace, "namespace", "", "Kubernetes namespace to inspect")
+		}
+		if command == "services inspect" && len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+			name, args = args[0], args[1:]
+		}
 		if err := parse(); err != nil {
 			return err
 		}
-		return encode(cluster.ReadStatus(ctx, *kubeconfig, *contextName))
+		switch command {
+		case "services list":
+			return encode(cluster.ListServices(ctx, *kubeconfig, *contextName, namespace))
+		case "services inspect":
+			return encode(cluster.InspectService(ctx, *kubeconfig, *contextName, namespace, name))
+		default:
+			return encode(cluster.ReadStatus(ctx, *kubeconfig, *contextName))
+		}
+	case "version":
+		if err := parse(); err != nil {
+			return err
+		}
+		return encode(currentVersion(), nil)
 	default:
 		return errors.New("unknown command, see scoifactl --help")
 	}
