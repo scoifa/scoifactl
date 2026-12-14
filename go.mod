@@ -1,4 +1,4 @@
-module github.com/scoifa/infra
+module github.com/scoifa/scoifactl
 
 go 1.26.12
 

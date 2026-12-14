@@ -8,6 +8,7 @@ infrastructure. It runs on Linux AMD64 and ARM64.
 Clone this repository and use its pinned Nix flake.
 
 ```sh
+nix run . -- version
 nix run . -- doctor
 nix run . -- node inspect
 nix run . -- cluster status --kubeconfig /path/to/private/kubeconfig
@@ -20,9 +21,32 @@ an HTTPS API with certificate verification. `--context` selects a context from
 the explicitly provided kubeconfig. `cluster status` needs permission to read
 the API version and list nodes.
 
-`node prepare` prints a Nix module or writes a new private file when given
-`--output`. `node validate --flake PATH` evaluates the selected infrastructure
-checkout using the supplied private NixOS module outside that checkout. The
+## Inspect cluster services
+
+```sh
+nix run . -- services list --kubeconfig /path/to/private/kubeconfig
+nix run . -- services inspect project-site --namespace scoifa-hosting \
+  --kubeconfig /path/to/private/kubeconfig
+```
+
+`services list` shows Kubernetes Services labeled `app.kubernetes.io/part-of=scoifa`.
+It queries `scoifa-system` and `scoifa-hosting` by default. Use `--namespace`
+to query a single namespace. `services inspect` takes an explicit namespace
+and reports ports plus ready, not ready, unknown, and terminating EndpointSlice
+entries. Counts describe entries, so a dual-stack backend can appear in more
+than one slice. The JSON output omits cluster and endpoint addresses.
+
+Use a read-only kubeconfig scoped to the intended namespaces. The credential
+needs `list` on `services` for listing, and `get` on `services` plus `list` on
+`endpointslices` in `discovery.k8s.io` for inspection. Endpoint conditions report
+the Kubernetes control plane's view. Verify HTTP availability separately when
+checking a deployment. [Kubernetes EndpointSlices](https://kubernetes.io/docs/concepts/services-networking/endpoint-slices/)
+
+## Prepare and inspect nodes
+
+`node prepare` prints a Nix module by default. Pass `--output` explicitly to
+create a new private file. `node validate --flake PATH` evaluates the selected
+infrastructure checkout using a private NixOS module outside that checkout. The
 [Node Kit guide](https://github.com/scoifa/infra/blob/main/docs/node-kit.md) walks
 through these operations and physical commissioning prerequisites.
 
@@ -36,7 +60,9 @@ nix develop --command go test -race ./...
 
 The CI workflow verifies the pinned package, Go formatting, race tests, and
 static Linux AMD64 and ARM64 builds. See [CONTRIBUTING.md](CONTRIBUTING.md)
-for test boundaries and review instructions.
+for test boundaries and review instructions. `version` prints the tool and Go
+versions and target architecture. Git builds also report the revision when
+available and flag local source modifications.
 
 ## Source history
 

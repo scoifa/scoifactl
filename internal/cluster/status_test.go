@@ -41,8 +41,22 @@ func TestReadStatusUsesSelectedTLSContextAndPages(t *testing.T) {
 		}
 	}))
 	defer server.Close()
+	kubeconfig := fixtureKubeconfig(t, server, "intentionally-not-used")
+	status, err := ReadStatus(context.Background(), kubeconfig, "test-local")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status.Context != "test-local" || status.Version != "v1.37.3+k3s1" || len(status.Nodes) != 2 ||
+		status.Nodes[0] != (Node{Name: "alpha", Architecture: "amd64", Ready: "True"}) ||
+		status.Nodes[1] != (Node{Name: "zeta", Architecture: "arm64", Ready: "Unknown"}) {
+		t.Fatalf("unexpected status: %+v", status)
+	}
+}
+
+func fixtureKubeconfig(t *testing.T, server *httptest.Server, currentContext string) string {
+	t.Helper()
 	config := clientapi.NewConfig()
-	config.CurrentContext = "intentionally-not-used"
+	config.CurrentContext = currentContext
 	config.Contexts["test-local"] = &clientapi.Context{Cluster: "test-local", AuthInfo: "test-operator"}
 	config.Clusters["test-local"] = &clientapi.Cluster{
 		Server:                   server.URL,
@@ -53,15 +67,7 @@ func TestReadStatusUsesSelectedTLSContextAndPages(t *testing.T) {
 	if err := clientcmd.WriteToFile(*config, kubeconfig); err != nil {
 		t.Fatal(err)
 	}
-	status, err := ReadStatus(context.Background(), kubeconfig, "test-local")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if status.Context != "test-local" || status.Version != "v1.37.3+k3s1" || len(status.Nodes) != 2 ||
-		status.Nodes[0] != (Node{Name: "alpha", Architecture: "amd64", Ready: "True"}) ||
-		status.Nodes[1] != (Node{Name: "zeta", Architecture: "arm64", Ready: "Unknown"}) {
-		t.Fatalf("unexpected status: %+v", status)
-	}
+	return kubeconfig
 }
 
 func TestReadStatusRejectsUntrustedTransportAndExecutableAuth(t *testing.T) {
