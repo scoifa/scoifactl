@@ -16,6 +16,7 @@ type JournalReport struct {
 	ReaderAvailable bool           `json:"readerAvailable"`
 	FilesFound      int            `json:"filesFound"`
 	FilesSampled    int            `json:"filesSampled"`
+	ReadFailures    int            `json:"readFailures"`
 	BootsInSample   int            `json:"bootsInSample"`
 	ServiceErrors   map[string]int `json:"serviceErrorsInSample"`
 }
@@ -48,6 +49,7 @@ func checkJournal(ctx context.Context, root *os.Root) JournalReport {
 	for _, name := range files[:min(len(files), 6)] {
 		data, err := sampleJournal(ctx, root, name)
 		if err != nil {
+			report.ReadFailures++
 			continue
 		}
 		report.FilesSampled++

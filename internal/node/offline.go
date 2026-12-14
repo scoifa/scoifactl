@@ -24,6 +24,7 @@ type OfflineReport struct {
 	SystemResolved         bool              `json:"systemResolved"`
 	WiFiProfiles           int               `json:"wifiProfiles"`
 	WiFiInsecureModes      int               `json:"wifiInsecureModes"`
+	WiFiNonRootOwners      int               `json:"wifiNonRootOwners"`
 	SSHServicePresent      bool              `json:"sshServicePresent"`
 	SSHEnabledOnBoot       bool              `json:"sshEnabledOnBoot"`
 	SSHConfig              map[string]string `json:"sshConfig"`
@@ -31,6 +32,7 @@ type OfflineReport struct {
 	AuthorizedKeys         []string          `json:"authorizedKeyFingerprints"`
 	HostKeys               []string          `json:"hostKeyFingerprints"`
 	FirewallArtifacts      []string          `json:"firewallArtifacts"`
+	FirewallRules          FirewallRules     `json:"firewallRules"`
 	CommissioningOverrides []string          `json:"commissioningOverrides"`
 	Journal                JournalReport     `json:"journal"`
 }
@@ -63,6 +65,11 @@ func InspectMount(ctx context.Context, selected string) (OfflineReport, error) {
 		return OfflineReport{}, errors.New("cannot open the selected mounted root")
 	}
 	defer root.Close()
+	guest, guestErr := root.Stat(".")
+	workstation, workErr := os.Stat("/")
+	if guestErr != nil || workErr != nil || os.SameFile(guest, workstation) {
+		return OfflineReport{}, errors.New("select a mounted installation other than the live root")
+	}
 	return inspectInstallation(ctx, root, mount)
 }
 
@@ -200,7 +207,7 @@ func inspectInstallation(ctx context.Context, root *os.Root, mount mountInfo) (O
 	if resolved, err := resolve(root, profile); err == nil {
 		report.SystemResolved = strings.HasPrefix(resolved, "nix/store/") && guestExists(root, path.Join(resolved, "init"))
 	}
-	report.WiFiProfiles, report.WiFiInsecureModes = checkWiFi(root)
+	report.WiFiProfiles, report.WiFiInsecureModes, report.WiFiNonRootOwners = checkWiFi(root)
 	sshConfig, err := readGuest(root, "/etc/ssh/sshd_config")
 	if err == nil {
 		report.SSHConfig, report.SSHConfigConditional = parseSSHConfig(sshConfig)
@@ -218,6 +225,7 @@ func inspectInstallation(ctx context.Context, root *os.Root, mount mountInfo) (O
 		}
 	}
 	sort.Strings(report.FirewallArtifacts)
+	report.FirewallRules = readFirewallRules(root)
 	for name, directory := range map[string]string{
 		"SSH configuration fragments": "/etc/ssh/sshd_config.d", "SSH unit overrides": "/etc/systemd/system/sshd.service.d",
 		"firewall unit overrides": "/etc/systemd/system/firewall.service.d", "runtime unit overrides": "/run/systemd/system",
@@ -231,7 +239,7 @@ func inspectInstallation(ctx context.Context, root *os.Root, mount mountInfo) (O
 	return report, nil
 }
 
-func checkWiFi(root *os.Root) (profiles, insecureModes int) {
+func checkWiFi(root *os.Root) (profiles, insecureModes, nonRootOwners int) {
 	for directory, extensions := range map[string][]string{
 		"/etc/NetworkManager/system-connections": {".nmconnection"}, "/var/lib/NetworkManager/system-connections": {".nmconnection"},
 		"/var/lib/iwd": {".psk", ".8021x", ".open"},
@@ -251,10 +259,15 @@ func checkWiFi(root *os.Root) (profiles, insecureModes int) {
 				if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o077 != 0 {
 					insecureModes++
 				}
+				if err == nil {
+					if stat, ok := info.Sys().(*syscall.Stat_t); ok && stat.Uid != 0 {
+						nonRootOwners++
+					}
+				}
 			}
 		}
 	}
-	return profiles, insecureModes
+	return profiles, insecureModes, nonRootOwners
 }
 
 func parseSSHConfig(config string) (map[string]string, bool) {

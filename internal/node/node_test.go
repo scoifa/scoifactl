@@ -67,7 +67,15 @@ func TestInspectGuestRoot(t *testing.T) {
 	fixtureFile(t, directory, "etc/NetworkManager/system-connections/weak.nmconnection", "ignored-profile-value", 0o644)
 	fixtureFile(t, directory, "etc/systemd/system/sshd.service", "fixture\n", 0o644)
 	fixtureLink(t, directory, "../sshd.service", "etc/systemd/system/multi-user.target.wants/sshd.service")
-	fixtureFile(t, directory, "etc/systemd/system/firewall.service", "fixture\n", 0o644)
+	fixtureFile(t, directory, "etc/systemd/system/firewall.service", "ExecStart=@/nix/store/example-firewall-start/bin/firewall-start firewall-start\n", 0o644)
+	fixtureFile(t, directory, "nix/store/example-firewall-start/bin/firewall-start", `#!/bin/sh
+ip46tables -A INPUT -j nixos-fw
+ip46tables -A nixos-fw -p tcp --dport 22 -j nixos-fw-accept -i private-interface
+ip46tables -A nixos-fw -p tcp --dport 20:25 -j nixos-fw-accept
+ip46tables -A nixos-fw -p tcp --dport 80 -j nixos-fw-accept
+ip46tables -A nixos-fw -j nixos-fw-log-refuse
+ip46tables -A nixos-fw-refuse -j DROP
+`, 0o755)
 	fixtureFile(t, directory, "etc/systemd/system/sshd.service.d/temporary.conf", "fixture\n", 0o644)
 	root, err := os.OpenRoot(directory)
 	if err != nil {
@@ -87,6 +95,13 @@ func TestInspectGuestRoot(t *testing.T) {
 	if report.WiFiProfiles != 2 || report.WiFiInsecureModes != 1 || len(report.FirewallArtifacts) != 1 || len(report.CommissioningOverrides) != 1 {
 		t.Fatalf("incorrect configuration counts: %+v", report)
 	}
+	if (os.Geteuid() == 0 && report.WiFiNonRootOwners != 0) || (os.Geteuid() != 0 && report.WiFiNonRootOwners != 2) {
+		t.Fatalf("incorrect Wi-Fi ownership result: %+v", report)
+	}
+	if report.FirewallRules != (FirewallRules{Backend: "nixos-iptables", InputChainHook: true, DefaultDenyChain: true,
+		DefaultSSHPortAcceptRules: 2, DefaultSSHPortRulesWithoutInterface: 1}) {
+		t.Fatalf("incorrect firewall rules: %+v", report.FirewallRules)
+	}
 	if len(report.AuthorizedKeys) != 1 || report.AuthorizedKeys[0] != fingerprint || len(report.HostKeys) != 1 || report.HostKeys[0] != fingerprint {
 		t.Fatalf("incorrect public key fingerprints: %+v", report)
 	}
@@ -94,7 +109,7 @@ func TestInspectGuestRoot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, private := range []string{"private-name", "ignored-wireless-value", "ignored-profile-value", "fixture@example.invalid", key, "temporary.conf"} {
+	for _, private := range []string{"private-name", "ignored-wireless-value", "ignored-profile-value", "fixture@example.invalid", key, "temporary.conf", "private-interface"} {
 		if bytes.Contains(data, []byte(private)) {
 			t.Fatal("offline report exposed fixture content")
 		}
@@ -128,13 +143,13 @@ func TestPreparePreviewAndExclusivePrivateOutput(t *testing.T) {
 	fixtureFile(t, directory, "operator.pub", key+" private-label\n", 0o644)
 	options := PrepareOptions{
 		Arch: "arm64", Hostname: "test-node", Operator: "student", Interface: "wlan0", NetworkManager: true,
-		KeyFile: filepath.Join(directory, "operator.pub"),
+		KeyFile: filepath.Join(directory, "operator.pub"), StateVersion: "26.11",
 	}
 	var preview bytes.Buffer
 	if err := Prepare(&preview, options); err != nil {
 		t.Fatal(err)
 	}
-	for _, expected := range []string{`"aarch64-linux"`, `"test-node"`, `"wlan0"`, "networkManager = true;", "useDHCP = false;", key} {
+	for _, expected := range []string{`"aarch64-linux"`, `"test-node"`, `"wlan0"`, `system.stateVersion = "26.11";`, "networkManager = true;", "useDHCP = false;", key} {
 		if !strings.Contains(preview.String(), expected) {
 			t.Fatalf("expected %s in preview", expected)
 		}
@@ -177,6 +192,19 @@ func TestMountSelection(t *testing.T) {
 	}
 	if _, err := InspectMount(context.Background(), "/"); err == nil {
 		t.Fatal("accepted the operator live root")
+	}
+}
+
+func TestValidateRejectsModuleInFlakeThroughSymlink(t *testing.T) {
+	checkout := t.TempDir()
+	fixtureFile(t, checkout, "flake.lock", "{}", 0o644)
+	fixtureFile(t, checkout, ".git", "fixture", 0o644)
+	fixtureFile(t, checkout, "private.nix", "{}", 0o600)
+	outside := t.TempDir()
+	fixtureLink(t, outside, filepath.Join(checkout, "private.nix"), "linked.nix")
+	_, err := Validate(context.Background(), "amd64", filepath.Join(outside, "linked.nix"), checkout)
+	if err == nil || !strings.Contains(err.Error(), "outside the flake checkout") {
+		t.Fatalf("expected a checkout path error, got %v", err)
 	}
 }
 

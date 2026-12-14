@@ -19,7 +19,7 @@ const usage = `Usage:
   scoifactl doctor [--arch amd64|arm64]
   scoifactl node inspect [--root MOUNT]
   scoifactl node validate --arch amd64|arm64 --config PATH [--flake PATH]
-  scoifactl node prepare --arch amd64|arm64 --hostname NAME --operator USER --public-key FILE --interface NAME [--network-manager] [--output PATH]
+  scoifactl node prepare --arch amd64|arm64 --hostname NAME --operator USER --public-key FILE --interface NAME [--state-version VERSION] [--network-manager] [--output PATH]
   scoifactl cluster status --kubeconfig FILE [--context NAME]
 
 Commands emit JSON, except node prepare which emits a Nix module.
@@ -98,6 +98,7 @@ func run(ctx context.Context, args []string, out, diagnostics io.Writer) error {
 		flags.StringVar(&options.Operator, "operator", "", "named, non-root operator")
 		flags.StringVar(&options.KeyFile, "public-key", "", "file containing one SSH public key")
 		flags.StringVar(&options.Interface, "interface", "", "authorized private interface")
+		flags.StringVar(&options.StateVersion, "state-version", "26.11", "NixOS release used for the first installation")
 		flags.BoolVar(&options.NetworkManager, "network-manager", false, "manage the private link with NetworkManager")
 		flags.StringVar(&options.Output, "output", "", "write a new private file instead of printing the module")
 		if err := parse(); err != nil {

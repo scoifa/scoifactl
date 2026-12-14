@@ -47,6 +47,7 @@ type LiveReport struct {
 	MemoryTotalBytes     uint64            `json:"memoryTotalBytes"`
 	MemoryAvailableBytes uint64            `json:"memoryAvailableBytes"`
 	DiskTotalBytes       uint64            `json:"diskTotalBytes"`
+	DiskUsedBytes        uint64            `json:"diskUsedBytes"`
 	DiskAvailableBytes   uint64            `json:"diskAvailableBytes"`
 	UptimeSeconds        uint64            `json:"uptimeSeconds"`
 	SystemGeneration     string            `json:"systemGeneration"`
@@ -91,6 +92,7 @@ func InspectLive(ctx context.Context) (LiveReport, error) {
 		OS: osLabel(string(osRelease)), LogicalCPUs: runtime.NumCPU(),
 		MemoryTotalBytes: total * 1024, MemoryAvailableBytes: available * 1024,
 		DiskTotalBytes: disk.Blocks * uint64(disk.Bsize), DiskAvailableBytes: disk.Bavail * uint64(disk.Bsize),
+		DiskUsedBytes: (disk.Blocks - disk.Bfree) * uint64(disk.Bsize),
 		UptimeSeconds: seconds, SystemGeneration: "unavailable", Services: make(map[string]string),
 	}
 	if generation, err := os.Readlink("/run/current-system"); err == nil {

@@ -23,14 +23,16 @@ type PrepareOptions struct {
 	Operator       string
 	KeyFile        string
 	Interface      string
+	StateVersion   string
 	NetworkManager bool
 	Output         string
 }
 
 var (
-	hostnamePattern  = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
-	operatorPattern  = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,30}$`)
-	interfacePattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,14}$`)
+	hostnamePattern     = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+	operatorPattern     = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,30}$`)
+	interfacePattern    = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_.-]{0,14}$`)
+	stateVersionPattern = regexp.MustCompile(`^[0-9]{2}\.(05|11)$`)
 )
 
 func Prepare(out io.Writer, options PrepareOptions) error {
@@ -47,12 +49,16 @@ func Prepare(out io.Writer, options PrepareOptions) error {
 	if !interfacePattern.MatchString(options.Interface) || options.Interface == "lo" {
 		return errors.New("--interface must identify an authorized private network interface")
 	}
+	if !stateVersionPattern.MatchString(options.StateVersion) {
+		return errors.New("--state-version must be a NixOS release such as 26.11")
+	}
 	publicKey, err := readPublicKey(options.KeyFile)
 	if err != nil {
 		return err
 	}
 	module := fmt.Sprintf(`{
   nixpkgs.hostPlatform = %q;
+  system.stateVersion = %q;
   networking.hostName = %q;
   scoifa.operator = {
     enable = true;
@@ -65,7 +71,7 @@ func Prepare(out io.Writer, options PrepareOptions) error {
     networkManager = %t;
   };
 }
-`, system, options.Hostname, options.Operator, publicKey, options.Interface, !options.NetworkManager, options.NetworkManager)
+`, system, options.StateVersion, options.Hostname, options.Operator, publicKey, options.Interface, !options.NetworkManager, options.NetworkManager)
 	if options.Output == "" {
 		_, err := io.WriteString(out, module)
 		return err
@@ -133,16 +139,20 @@ func Validate(ctx context.Context, arch, configPath, flakePath string) (Validati
 	if err := requireRegular(filepath.Join(flakePath, "flake.lock")); err != nil {
 		return Validation{}, errors.New("--flake must name an infrastructure checkout with a flake.lock")
 	}
-	config, err := filepath.Abs(configPath)
+	config, err := canonicalPath(configPath)
 	if err != nil {
 		return Validation{}, err
 	}
-	flake, err := filepath.Abs(flakePath)
+	flake, err := canonicalPath(flakePath)
 	if err != nil {
 		return Validation{}, err
 	}
 	if _, err := os.Stat(filepath.Join(flake, ".git")); err != nil {
 		return Validation{}, errors.New("--flake must be a Git checkout so Nix excludes untracked private files")
+	}
+	relative, err := filepath.Rel(flake, config)
+	if err != nil || (relative != ".." && !strings.HasPrefix(relative, "../")) {
+		return Validation{}, errors.New("store the private --config outside the flake checkout")
 	}
 	flakeRef := (&url.URL{Scheme: "git+file", Path: flake}).String()
 	// Nix only evaluates the expression and the imported module. The private
@@ -159,6 +169,11 @@ let
     ];
   }).config;
 in assert cfg.nixpkgs.hostPlatform.system == %q;
+   assert cfg.networking.firewall.enable;
+   assert !cfg.services.openssh.openFirewall;
+   assert cfg.services.openssh.settings.PermitRootLogin == "no";
+   assert !cfg.services.openssh.settings.PasswordAuthentication;
+   assert !cfg.services.openssh.settings.KbdInteractiveAuthentication;
    builtins.seq cfg.system.build.toplevel.drvPath {
      system = cfg.nixpkgs.hostPlatform.system;
      sshEnabled = cfg.services.openssh.enable;
@@ -189,6 +204,14 @@ func requireRegular(path string) error {
 		return errors.New("file must be regular")
 	}
 	return nil
+}
+
+func canonicalPath(path string) (string, error) {
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	return filepath.EvalSymlinks(absolute)
 }
 
 func nixString(value string) string {
