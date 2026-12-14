@@ -33,8 +33,9 @@ nix run . -- services inspect project-site --namespace scoifa-hosting \
 It queries `scoifa-system` and `scoifa-hosting` by default. Use `--namespace`
 to query a single namespace. `services inspect` takes an explicit namespace
 and reports ports plus ready, not ready, unknown, and terminating EndpointSlice
-entries. Counts describe entries, so a dual-stack backend can appear in more
-than one slice. The JSON output omits cluster and endpoint addresses.
+entries. Unknown means that the API omitted the Ready condition. Counts
+describe entries, so a dual-stack backend can appear in more than one slice.
+The JSON output omits cluster and endpoint addresses.
 
 Use a read-only kubeconfig scoped to the intended namespaces. The credential
 needs `list` on `services` for listing, and `get` on `services` plus `list` on
