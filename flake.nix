@@ -28,6 +28,7 @@
               root = ./.;
               fileset = lib.fileset.unions [
                 ./cmd
+                ./completions
                 ./internal
                 ./go.mod
                 ./go.sum
@@ -35,6 +36,10 @@
             };
             vendorHash = "sha256-qGlDv/iyIJIkT3vcE9dr3J9aB+TjvuhMtDZx3s92xMA=";
             subPackages = [ "cmd/scoifactl" ];
+            nativeBuildInputs = [ pkgs.installShellFiles ];
+            postInstall = ''
+              installShellCompletion --bash --name scoifactl completions/scoifactl.bash
+            '';
             ldflags = lib.optional (self ? rev) "-X=main.releaseRevision=${self.rev}";
             env.CGO_ENABLED = "0";
             meta = {
