@@ -1,0 +1,34 @@
+#!/nix/store/example-nftables/bin/nft -f
+include "/run/nftables/deletions.nft"
+include "/nix/store/example-nftables-deletions"
+
+table inet nixos-fw {
+  set temp-ports {
+    type inet_proto . inet_service
+    flags interval
+  }
+
+  chain input {
+    type filter hook input priority filter; policy drop;
+    iifname { "lo" } accept comment "trusted interfaces"
+    ct state vmap {
+      invalid : drop,
+      new : jump input-allow,
+    }
+  }
+
+  chain input-allow {
+    tcp dport { 22, 80 } accept
+    iifname private-fixture tcp dport { 20-23 } accept
+    tcp dport { 443 } accept
+    udp dport { 22 } accept
+    ip saddr 192.0.2.44 tcp dport { 22 } accept comment "synthetic rule { # }"
+    meta l4proto . th dport @temp-ports accept
+  }
+}
+
+table inet unrelated {
+  chain input-allow {
+    tcp dport { 22 } accept
+  }
+}

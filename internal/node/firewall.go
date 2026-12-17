@@ -16,9 +16,26 @@ type FirewallRules struct {
 
 func readFirewallRules(root *os.Root) FirewallRules {
 	rules := FirewallRules{Backend: "unrecognized"}
-	unit, err := readGuest(root, "/etc/systemd/system/firewall.service")
+	if script, ok := readFirewallSource(root, "/etc/systemd/system/firewall.service", func(path string) bool {
+		return strings.HasSuffix(path, "/bin/firewall-start")
+	}); ok {
+		rules = parseFirewallScript(script)
+		if rules.Backend != "unrecognized" {
+			return rules
+		}
+	}
+	if script, ok := readFirewallSource(root, "/etc/systemd/system/nftables.service", isNftablesRulesPath); ok {
+		if nftRules := parseNftablesRules(script); nftRules.Backend != "unrecognized" {
+			return nftRules
+		}
+	}
+	return rules
+}
+
+func readFirewallSource(root *os.Root, unitPath string, matches func(string) bool) (string, bool) {
+	unit, err := readGuest(root, unitPath)
 	if err != nil {
-		return rules
+		return "", false
 	}
 	for line := range strings.Lines(unit) {
 		if command, found := strings.CutPrefix(strings.TrimSpace(line), "ExecStart="); found {
@@ -27,16 +44,16 @@ func readFirewallRules(root *os.Root) FirewallRules {
 				continue
 			}
 			scriptPath := strings.TrimLeft(fields[0], "@-:+!")
-			if !strings.HasPrefix(scriptPath, "/nix/store/") || !strings.HasSuffix(scriptPath, "/bin/firewall-start") {
+			if !strings.HasPrefix(scriptPath, "/nix/store/") || !matches(scriptPath) {
 				continue
 			}
 			script, err := readGuest(root, scriptPath)
 			if err == nil {
-				return parseFirewallScript(script)
+				return script, true
 			}
 		}
 	}
-	return rules
+	return "", false
 }
 
 func parseFirewallScript(script string) FirewallRules {
