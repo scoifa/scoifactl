@@ -30,6 +30,13 @@ session:
 source completions/scoifactl.bash
 ```
 
+The Nix package also includes the completion script. To load it explicitly
+from the package output, run `nix build .` and then source it:
+
+```bash
+source result/share/bash-completion/completions/scoifactl
+```
+
 Type `scoifactl node va` and press Tab to complete `validate`. After the
 subcommand, type `--` and press Tab twice to see the available flags.
 Completion uses the local script and does not run `scoifactl`.

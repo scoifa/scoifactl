@@ -25,7 +25,10 @@ jobs:
           nix fmt
           git diff --exit-code
           nix flake check --all-systems --no-build --no-update-lock-file
-          nix build --no-link --no-update-lock-file
+          package=$(nix build --no-link --no-update-lock-file --print-out-paths)
+          completion="$package/share/bash-completion/completions/scoifactl"
+          cmp completions/scoifactl.bash "$completion"
+          bash -n "$completion"
           nix run --no-update-lock-file . -- version
       - name: Check Go and compile both Linux architectures
         run: |
