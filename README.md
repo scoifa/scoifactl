@@ -71,6 +71,15 @@ infrastructure checkout using a private NixOS module outside that checkout. The
 [Node Kit guide](https://github.com/scoifa/infra/blob/main/docs/node-kit.md) walks
 through these operations and physical commissioning prerequisites.
 
+Offline inspection recognizes the [pinned NixOS nftables service](https://github.com/NixOS/nixpkgs/blob/66c57d8321982360dbdfea29dc7815778ae28b97/nixos/modules/services/networking/nftables.nix)
+when its `ExecStart` points to a top-level `*-nftables-rules` file in the
+guest store. It reads the `input` and `input-allow` chains of the
+[generated `inet nixos-fw` table](https://github.com/NixOS/nixpkgs/blob/66c57d8321982360dbdfea29dc7815778ae28b97/nixos/modules/services/networking/firewall-nftables.nix)
+for the input hook, drop policy and explicit TCP rules covering port 22.
+Counts describe the recognized generated rules. Includes, custom expressions,
+and the running firewall are outside the offline check. Unsupported layouts
+report `unrecognized`.
+
 ## Build and test
 
 ```sh
