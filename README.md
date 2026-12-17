@@ -21,6 +21,19 @@ an HTTPS API with certificate verification. `--context` selects a context from
 the explicitly provided kubeconfig. `cluster status` needs permission to read
 the API version and list nodes.
 
+## Bash completion
+
+From the checkout, enable completion for `scoifactl` in your current Bash
+session:
+
+```bash
+source completions/scoifactl.bash
+```
+
+Type `scoifactl node va` and press Tab to complete `validate`. After the
+subcommand, type `--` and press Tab twice to see the available flags.
+Completion uses the local script and does not run `scoifactl`.
+
 ## Inspect cluster services
 
 ```sh
