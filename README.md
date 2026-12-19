@@ -57,6 +57,52 @@ entries. Unknown means that the API omitted the Ready condition. Counts
 describe entries, so a dual-stack backend can appear in more than one slice.
 The JSON output omits cluster and endpoint addresses.
 
+### Service JSON output
+
+Both commands print JSON that scripts can read. The examples below are synthetic;
+they use the same field names as the real output, with no cluster addresses.
+
+`services list` (a port `name` is left out when the Service has none):
+
+```json
+{
+  "context": "test-local",
+  "services": [
+    {
+      "namespace": "scoifa-hosting",
+      "name": "project-site",
+      "type": "ClusterIP",
+      "ports": [{ "name": "http", "port": 8080, "protocol": "TCP" }]
+    }
+  ]
+}
+```
+
+`services inspect project-site --namespace scoifa-hosting`:
+
+```json
+{
+  "context": "test-local",
+  "service": {
+    "namespace": "scoifa-hosting",
+    "name": "project-site",
+    "type": "ClusterIP",
+    "ports": [{ "name": "http", "port": 8080, "protocol": "TCP" }]
+  },
+  "endpoints": { "ready": 1, "notReady": 1, "unknown": 1, "terminating": 1 }
+}
+```
+
+Each EndpointSlice entry is counted once, in the first matching group:
+
+- `terminating`: the entry is terminating, even if it is still ready.
+- `unknown`: the API did not report a Ready condition.
+- `ready`: Ready is true.
+- `notReady`: Ready is false.
+
+The counts are entries, not unique endpoints. A dual-stack backend, or a backend
+listed in more than one slice, can add up to more than the number of pods.
+
 Use a read-only kubeconfig scoped to the intended namespaces. The credential
 needs `list` on `services` for listing, and `get` on `services` plus `list` on
 `endpointslices` in `discovery.k8s.io` for inspection. Endpoint conditions report
