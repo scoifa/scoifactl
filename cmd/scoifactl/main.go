@@ -130,6 +130,19 @@ func run(ctx context.Context, args []string, out, diagnostics io.Writer) error {
 		if err := parse(); err != nil {
 			return err
 		}
+		hint := "Usage: scoifactl " + command + " --kubeconfig FILE"
+		if command == "services inspect" {
+			hint = "Usage: scoifactl services inspect NAME --namespace NAME --kubeconfig FILE"
+			if name == "" {
+				return errors.New("the Service NAME is required. " + hint)
+			}
+			if namespace == "" {
+				return errors.New("--namespace is required. " + hint)
+			}
+		}
+		if *kubeconfig == "" {
+			return errors.New("--kubeconfig is required. " + hint)
+		}
 		switch command {
 		case "services list":
 			return encode(cluster.ListServices(ctx, *kubeconfig, *contextName, namespace))
