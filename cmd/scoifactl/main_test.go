@@ -36,3 +36,23 @@ func TestServiceCommandsRequireExplicitKubeconfig(t *testing.T) {
 		}
 	}
 }
+
+func TestServiceCommandsHintAtMissingArguments(t *testing.T) {
+	inspect := "Usage: scoifactl services inspect NAME --namespace NAME --kubeconfig FILE"
+	for _, test := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"cluster", "status"}, "--kubeconfig is required. Usage: scoifactl cluster status --kubeconfig FILE"},
+		{[]string{"services", "list"}, "--kubeconfig is required. Usage: scoifactl services list --kubeconfig FILE"},
+		{[]string{"services", "inspect", "--namespace", "scoifa-system", "--kubeconfig", "missing.yaml"}, "the Service NAME is required. " + inspect},
+		{[]string{"services", "inspect", "status", "--kubeconfig", "missing.yaml"}, "--namespace is required. " + inspect},
+		{[]string{"services", "inspect", "status", "--namespace", "scoifa-system"}, "--kubeconfig is required. " + inspect},
+	} {
+		var output bytes.Buffer
+		err := run(context.Background(), test.args, &output, &output)
+		if err == nil || err.Error() != test.want || output.Len() != 0 {
+			t.Errorf("%v: got %v and output %q, want %q", test.args, err, output.String(), test.want)
+		}
+	}
+}
