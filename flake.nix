@@ -34,7 +34,7 @@
                 ./go.sum
               ];
             };
-            vendorHash = "sha256-qGlDv/iyIJIkT3vcE9dr3J9aB+TjvuhMtDZx3s92xMA=";
+            vendorHash = "sha256-PnqSiJ4edTTi6Rv3hZ89yQ4UPDdsdOyK/fJk+fgFmIQ=";
             subPackages = [ "cmd/scoifactl" ];
             nativeBuildInputs = [ pkgs.installShellFiles ];
             postInstall = ''
