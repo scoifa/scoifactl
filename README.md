@@ -152,3 +152,31 @@ tree to the CLI and license.
 | `3cfc585` | [Infrastructure bootstrap and license](https://github.com/scoifa/infra/commit/1a9d24d1c4e7030f967e9d2ffe12ea93c14c3643) |
 | `14a0316` | [Initial Go CLI](https://github.com/scoifa/infra/commit/65e389d300351e3d79867747a6836ea0972df230) |
 | `16f5ce1` | [Commissioning and offline diagnostics](https://github.com/scoifa/infra/commit/300e521e380401a3ccbeab34c629b12135d3c65c) |
+
+## Memory fields in `node inspect`
+
+`scoifactl node inspect` reads `/proc/meminfo` on the target Linux machine and
+multiplies the reported kibibyte counts by `1024` to expose two byte fields in
+its JSON report (`LiveReport` in `internal/node/live.go`):
+
+- `memoryTotalBytes` (`MemTotal`): total usable physical RAM reported by the
+  kernel. Use this when comparing hardware capacity across lab machines.
+- `memoryAvailableBytes` (`MemAvailable`): the kernel's estimate of how much
+  memory is available for starting new workloads without swapping (including
+  free RAM plus reclaimable page cache and slab). Prefer this over raw free
+  memory when checking headroom on small lab machines.
+
+### Synthetic example and binary-unit conversion
+
+```json
+{
+  "memoryTotalBytes": 8589934592,
+  "memoryAvailableBytes": 3221225472
+}
+```
+
+Divide by powers of `1024` for binary units (`MiB = bytes / 1024^2`,
+`GiB = bytes / 1024^3`):
+
+- `8589934592 / 1024^3 = 8.0 GiB` (`8192 MiB`) total RAM
+- `3221225472 / 1024^3 = 3.0 GiB` (`3072 MiB`) available for new workloads
