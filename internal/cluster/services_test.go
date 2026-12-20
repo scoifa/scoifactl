@@ -111,3 +111,42 @@ func TestServiceCommandsValidateNamesBeforeOpeningConfig(t *testing.T) {
 		t.Fatalf("expected invalid Service name, got %v", err)
 	}
 }
+
+// A later-page error must discard every previously decoded Service.
+func TestListServicesDiscardsEarlierPagesOnFailure(t *testing.T) {
+	requests := 0
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		if r.URL.Path != "/api/v1/namespaces/scoifa-system/services" ||
+			r.URL.Query().Get("labelSelector") != "app.kubernetes.io/part-of=scoifa" ||
+			r.URL.Query().Get("limit") != "100" {
+			t.Errorf("unexpected request: %s", r.URL.RequestURI())
+			http.Error(w, "unexpected request", http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch requests {
+		case 1:
+			if r.URL.Query().Get("continue") != "" {
+				t.Error("unexpected initial continuation")
+			}
+			fmt.Fprint(w, `{"apiVersion":"v1","kind":"ServiceList","metadata":{"continue":"second"},"items":[{"metadata":{"name":"partial-result","namespace":"scoifa-system","labels":{"app.kubernetes.io/part-of":"scoifa"}}}]}`)
+		case 2:
+			if r.URL.Query().Get("continue") != "second" {
+				t.Error("missing continuation")
+			}
+			http.Error(w, `{"kind":"Status","apiVersion":"v1","status":"Failure","reason":"InternalError","code":500}`, http.StatusInternalServerError)
+		default:
+			t.Errorf("unexpected request after failure: %s", r.URL.RequestURI())
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	result, err := ListServices(t.Context(), fixtureKubeconfig(t, server, "test-local"), "", "")
+	if err == nil || !strings.Contains(err.Error(), "cannot list Services") {
+		t.Fatalf("expected listing failure, got %+v, %v", result, err)
+	}
+	if result.Context != "" || result.Services != nil || requests != 2 {
+		t.Fatalf("partial result or unexpected requests: %+v, requests=%d", result, requests)
+	}
+}
