@@ -4,9 +4,18 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"encoding/pem"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+
 	"runtime"
 	"strings"
 	"testing"
+
+	"k8s.io/client-go/tools/clientcmd"
+	clientapi "k8s.io/client-go/tools/clientcmd/api"
 )
 
 func TestVersionCommand(t *testing.T) {
@@ -54,5 +63,46 @@ func TestServiceCommandsHintAtMissingArguments(t *testing.T) {
 		if err == nil || err.Error() != test.want || output.Len() != 0 {
 			t.Errorf("%v: got %v and output %q, want %q", test.args, err, output.String(), test.want)
 		}
+	}
+}
+
+func TestServiceListEmitsNothingWhenSecondPageFails(t *testing.T) {
+	requests := 0
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		if r.Method != http.MethodGet || r.URL.Path != "/api/v1/namespaces/scoifa-system/services" ||
+			r.Header.Get("Authorization") != "Bearer fixture" {
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+			http.Error(w, "unexpected request", http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if requests == 1 && r.URL.Query().Get("continue") == "" {
+			fmt.Fprint(w, `{"apiVersion":"v1","kind":"ServiceList","metadata":{"continue":"second"},"items":[{"metadata":{"name":"partial-result","namespace":"scoifa-system","labels":{"app.kubernetes.io/part-of":"scoifa"}}}]}`)
+			return
+		}
+		if requests != 2 || r.URL.Query().Get("continue") != "second" {
+			t.Errorf("unexpected continuation: %s", r.URL.RawQuery)
+		}
+		http.Error(w, `{"kind":"Status","apiVersion":"v1","status":"Failure","reason":"InternalError","code":500}`, http.StatusInternalServerError)
+	}))
+	defer server.Close()
+	config := clientapi.NewConfig()
+	config.CurrentContext = "fixture"
+	config.Contexts["fixture"] = &clientapi.Context{Cluster: "fixture", AuthInfo: "fixture"}
+	config.Clusters["fixture"] = &clientapi.Cluster{Server: server.URL,
+		CertificateAuthorityData: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})}
+	config.AuthInfos["fixture"] = &clientapi.AuthInfo{Token: "fixture"}
+	file := filepath.Join(t.TempDir(), "kubeconfig")
+	if err := clientcmd.WriteToFile(*config, file); err != nil {
+		t.Fatal(err)
+	}
+	var output, diagnostics bytes.Buffer
+	err := run(t.Context(), []string{"services", "list", "--kubeconfig", file}, &output, &diagnostics)
+	if err == nil || !strings.Contains(err.Error(), "cannot list Services") || requests != 2 {
+		t.Fatalf("expected second-page failure, requests=%d, err=%v", requests, err)
+	}
+	if output.Len() != 0 {
+		t.Fatalf("failed command emitted partial JSON: %q", output.String())
 	}
 }
